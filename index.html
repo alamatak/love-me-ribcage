@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>LOVE ME</title>
+<style>
+  :root{
+    --blood:#a90e10;
+    --blood-hot:#e21a20;
+    --glow:rgba(190,14,18,.45);
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;margin:0;padding:0;background:#000;}
+  body{
+    background:radial-gradient(ellipse 66% 58% at 50% 50%,#150103 0%,#060001 46%,#000 78%);
+    overflow:hidden;
+    font-family:"Impact","Haettenschweiler","Arial Narrow Bold","Arial Black","Helvetica Neue",Arial,sans-serif;
+    color:var(--blood);
+    -webkit-font-smoothing:antialiased;
+  }
+  #stage{position:fixed;inset:0;overflow:hidden;}
+  .word{
+    position:absolute;left:50%;top:50%;
+    white-space:nowrap;
+    font-weight:700;
+    letter-spacing:.04em;
+    line-height:1;
+    color:var(--blood);
+    text-shadow:0 0 3px var(--glow),0 0 11px rgba(140,6,10,.28);
+    opacity:0;
+    transform-origin:50% 50%;
+    will-change:transform,opacity;
+    transition:transform 1750ms cubic-bezier(.16,1,.3,1),
+               opacity 700ms ease-out,
+               color 1200ms ease-out,
+               text-shadow 1200ms ease-out;
+    user-select:none;
+    pointer-events:none;
+  }
+  .word.no-anim{transition:none !important;}
+  .word.scatter{
+    opacity:1;
+    color:var(--blood-hot);
+    text-shadow:0 0 14px rgba(240,30,36,.7),0 0 46px rgba(180,10,14,.45);
+  }
+  .word.settled{
+    opacity:1;
+    color:var(--blood);
+    will-change:auto;
+  }
+  #vignette{
+    position:fixed;inset:0;pointer-events:none;
+    background:radial-gradient(ellipse 60% 56% at 50% 50%,rgba(0,0,0,0) 42%,rgba(0,0,0,.5) 76%,#000 100%);
+  }
+</style>
+</head>
+<body>
+  <div id="stage" aria-label="LOVE ME ribcage animation"></div>
+  <div id="vignette"></div>
+<script>
+(function () {
+  'use strict';
+
+  var stage = document.getElementById('stage');
+  var BASE = 100;                 // base font size; every word is scaled from it
+  var RIB_PAIRS = 9;
+  var PER_RIB = 10;               // words on each half rib
+  var STERNUM = 9;
+  var CLAV = 4;
+  var RIB_WORDS = ['LOVE ME', 'LOVE', 'ME', 'LOVE', 'ME', 'LOVE ME'];
+
+  // Walk a parametric path and return `count` points spaced evenly by arc length.
+  function samplePath(fn, count, from, to) {
+    var steps = 420, pts = [], acc = [0], i, k;
+    for (i = 0; i <= steps; i++) { pts.push(fn(from + (to - from) * (i / steps))); }
+    for (i = 1; i < pts.length; i++) {
+      var dx = pts[i].x - pts[i - 1].x, dy = pts[i].y - pts[i - 1].y;
+      acc.push(acc[i - 1] + Math.sqrt(dx * dx + dy * dy));
+    }
+    var total = acc[acc.length - 1], out = [], idx = 0;
+    for (k = 0; k < count; k++) {
+      var want = count === 1 ? 0 : (total * k) / (count - 1);
+      while (idx < acc.length - 2 && acc[idx + 1] < want) { idx++; }
+      var span = (acc[idx + 1] - acc[idx]) || 1;
+      var f = (want - acc[idx]) / span;
+      var p = {
+        x: pts[idx].x + (pts[idx + 1].x - pts[idx].x) * f,
+        y: pts[idx].y + (pts[idx + 1].y - pts[idx].y) * f
+      };
+      var u = Math.min(0.999, Math.max(0.001, (idx + f) / steps));
+      var p1 = fn(from + (to - from) * (u - 0.002));
+      var p2 = fn(from + (to - from) * (u + 0.002));
+      p.rot = Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180 / Math.PI;
+      p.u = u;
+      out.push(p);
+    }
+    return out;
+  }
+
+  // One rib: an ellipse arc. The top half (behind) is shallower than the front half.
+  function ribPath(a, bTop, bBot, yc) {
+    return function (th) {
+      var s = Math.sin(th);
+      return { x: a * Math.cos(th), y: yc + (s < 0 ? bTop : bBot) * s };
+    };
+  }
+  function buildTargets(w, h) {
+    var out = [];
+    var H = Math.min(h * 0.94, 880);
+    var W = Math.min(w * 0.90, H * 0.78);
+    var i, j;
+    var ycFirst = -H * 0.24;
+    var last = H * 0.18;
+
+    // ribs: short at the top, widest in the middle, tapering at the bottom, each sloping down
+    var Ax = W * 0.35;
+    for (i = 0; i < RIB_PAIRS; i++) {
+      var t = RIB_PAIRS === 1 ? 0 : i / (RIB_PAIRS - 1);
+      var yIn = -H * 0.24 + t * (H * 0.42);
+      var drop = H * (0.040 + 0.085 * Math.sin(Math.PI * (0.14 + 0.72 * t)));
+      var len = 0.50 + 0.50 * Math.pow(Math.sin(Math.PI * (0.10 + 0.80 * t)), 0.8);
+      if (t > 0.70) { len *= 1 - 0.34 * ((t - 0.70) / 0.30); }
+      var xOut = Ax * len;
+      var yOut = yIn + drop;
+      var ribFn = (function (x3, y0, y3) {
+        return function (q) {
+          var u = 1 - q;
+          return {
+            x: 3 * u * u * q * (x3 * 0.34) + 3 * u * q * q * (x3 * 0.80) + q * q * q * x3,
+            y: y0 + (y3 - y0) * (3 * u * u * q * 0.10 + 3 * u * q * q * 0.62 + q * q * q)
+          };
+        };
+      })(xOut, yIn, yOut);
+      var pts = samplePath(ribFn, PER_RIB, 0.02, 1);
+      for (j = 0; j < pts.length; j++) {
+        var u2 = PER_RIB === 1 ? 0 : j / (PER_RIB - 1);
+        var sc = (0.062 + 0.024 * Math.sin(Math.PI * u2)) * (1 + (Math.random() - 0.5) * 0.12);
+        var word = RIB_WORDS[(i * PER_RIB + j) % RIB_WORDS.length];
+        var ord = 0.08 + u2 * 0.45 + t * 0.35;
+        out.push({ text: word, x: pts[j].x, y: pts[j].y, rot: pts[j].rot, scale: sc, order: ord });
+        out.push({ text: word, x: -pts[j].x, y: pts[j].y, rot: -pts[j].rot, scale: sc, order: ord });
+      }
+    }
+
+    // sternum: words turned sideways, stacked into one bar down the middle
+    var sternTop = ycFirst - H * 0.030;
+    var sternBot = last + H * 0.090;
+    for (i = 0; i < STERNUM; i++) {
+      var f = STERNUM === 1 ? 0 : i / (STERNUM - 1);
+      out.push({
+        text: 'LOVE ME',
+        x: (Math.random() - 0.5) * 2,
+        y: sternTop + f * (sternBot - sternTop),
+        rot: 90 + (Math.random() - 0.5) * 3,
+        scale: 0.092 + 0.006 * Math.sin(Math.PI * f),
+        order: 0.05 + f * 0.45
+      });
+    }
+
+    // collarbones: a short line of words leaning out from the top of the sternum
+    for (i = 0; i < CLAV; i++) {
+      var cu = CLAV === 1 ? 0 : i / (CLAV - 1);
+      var clx = W * 0.26 * cu;
+      var cly = sternTop - H * 0.050 * cu + H * 0.012 * cu * cu;
+      var cls = 0.092 - 0.024 * cu;
+      var clr = -12 * cu;
+      out.push({ text: 'LOVE ME', x: clx, y: cly, rot: clr, scale: cls, order: 0.15 + cu * 0.4 });
+      out.push({ text: 'LOVE ME', x: -clx, y: cly, rot: -clr, scale: cls, order: 0.15 + cu * 0.4 });
+    }
+
+    // fit the whole cage to the viewport and centre it
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (i = 0; i < out.length; i++) {
+      if (out[i].x < minX) { minX = out[i].x; }
+      if (out[i].x > maxX) { maxX = out[i].x; }
+      if (out[i].y < minY) { minY = out[i].y; }
+      if (out[i].y > maxY) { maxY = out[i].y; }
+    }
+    var fit = Math.min((w * 0.80) / (maxX - minX), (h * 0.84) / (maxY - minY), 1.9);
+    var ox = (minX + maxX) / 2, oy = (minY + maxY) / 2;
+    for (i = 0; i < out.length; i++) {
+      out[i].x = (out[i].x - ox) * fit;
+      out[i].y = (out[i].y - oy) * fit;
+      out[i].scale *= fit;
+    }
+
+    return out;
+  }
+
+  var els = [];
+  var targets = [];
+  var settled = false;
+
+  function makeWord(text) {
+    var el = document.createElement('span');
+    el.className = 'word no-anim';
+    el.textContent = text;
+    el.style.fontSize = BASE + 'px';
+    stage.appendChild(el);
+    return el;
+  }
+
+  function place(el, x, y, rot, scale) {
+    el.style.transform = 'translate(calc(-50% + ' + x.toFixed(2) + 'px), calc(-50% + ' + y.toFixed(2) +
+      'px)) rotate(' + rot.toFixed(2) + 'deg) scale(' + scale.toFixed(4) + ')';
+  }
+
+  function viewport() {
+    return { w: stage.clientWidth, h: stage.clientHeight };
+  }
+  function scatter(el, w, h) {
+    var x = (Math.random() * 2 - 1) * w * 0.46;
+    var y = (Math.random() * 2 - 1) * h * 0.46;
+    var rot = (Math.random() * 2 - 1) * 42;
+    var scale = 0.45 + Math.random() * 2.0;
+    place(el, x, y, rot, scale);
+  }
+
+  function init() {
+    var g = viewport();
+    targets = buildTargets(g.w, g.h);
+    els = [];
+    for (var i = 0; i < targets.length; i++) {
+      var el = makeWord(targets[i].text);
+      scatter(el, g.w, g.h);
+      els.push(el);
+    }
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        for (var k = 0; k < els.length; k++) {
+          els[k].classList.remove('no-anim');
+          els[k].classList.add('scatter');
+        }
+      });
+    });
+    setTimeout(converge, 900);
+  }
+
+  function converge() {
+    for (var i = 0; i < els.length; i++) {
+      var t = targets[i];
+      els[i].style.transitionDelay = Math.round(t.order * 1000 + Math.random() * 160) + 'ms';
+      els[i].classList.remove('scatter');
+      els[i].classList.add('settled');
+      place(els[i], t.x, t.y, t.rot, t.scale);
+    }
+    setTimeout(function () { settled = true; }, 3200);
+  }
+
+  var rz = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(rz);
+    rz = setTimeout(function () {
+      if (!settled) { return; }
+      var g = viewport();
+      targets = buildTargets(g.w, g.h);
+      for (var i = 0; i < els.length; i++) {
+        els[i].classList.add('no-anim');
+        place(els[i], targets[i].x, targets[i].y, targets[i].rot, targets[i].scale);
+        (function (el) {
+          requestAnimationFrame(function () { el.classList.remove('no-anim'); });
+        })(els[i]);
+      }
+    }, 260);
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>
