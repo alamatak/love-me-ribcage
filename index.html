@@ -128,12 +128,12 @@
         return function (q) {
           var u = 1 - q;
           return {
-            x: 3 * u * u * q * (x3 * 0.34) + 3 * u * q * q * (x3 * 0.80) + q * q * q * x3,
-            y: y0 + (y3 - y0) * (3 * u * u * q * 0.10 + 3 * u * q * q * 0.62 + q * q * q)
+            x: 3 * u * u * q * (x3 * 0.40) + 3 * u * q * q * (x3 * 0.86) + q * q * q * x3,
+            y: y0 + (y3 - y0) * (3 * u * u * q * 0.05 + 3 * u * q * q * 0.55 + q * q * q)
           };
         };
       })(xOut, yIn, yOut);
-      var pts = samplePath(ribFn, PER_RIB, 0.02, 1);
+      var pts = samplePath(ribFn, PER_RIB, 0.10, 1);
       for (j = 0; j < pts.length; j++) {
         var u2 = PER_RIB === 1 ? 0 : j / (PER_RIB - 1);
         var sc = (0.062 + 0.024 * Math.sin(Math.PI * u2)) * (1 + (Math.random() - 0.5) * 0.12);
@@ -154,7 +154,7 @@
         x: (Math.random() - 0.5) * 2,
         y: sternTop + f * (sternBot - sternTop),
         rot: 90 + (Math.random() - 0.5) * 3,
-        scale: 0.092 + 0.006 * Math.sin(Math.PI * f),
+        scale: 0.086 + 0.006 * Math.sin(Math.PI * f),
         order: 0.05 + f * 0.45
       });
     }
